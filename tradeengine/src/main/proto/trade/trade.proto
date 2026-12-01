@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+import "buf/validate/validate.proto";
+import "order/order.proto";
+
+option java_multiple_files = true;
+option java_package = "com.sitesh.tradeengine.grpc";
+option java_outer_classname = "TradeProto";
+
+
+// Trade represents a completed trade between a buy and sell order
+message Trade {
+
+  // Unique identifier for the trade
+  string trade_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    json_name = "tradeId"
+  ];
+
+  // The trading symbol/pair (e.g., "BTC-USD")
+  string symbol = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    json_name = "symbol"
+  ];
+
+  // The execution price of the trade
+  double price = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double.gt = 0.0,
+    json_name = "price"
+  ];
+
+    // The quantity executed in the trade
+  double quantity = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double.gt = 0.0,
+    json_name = "quantity"
+  ];
+
+    // Timestamp of when the trade was executed (unix seconds)
+  int64 timestamp = 5 [
+    (buf.validate.field).required = true,
+    json_name = "timestamp"
+  ];
+
+  order.Order buyOrder = 6 [
+    (buf.validate.field).required = true,
+    json_name = "buyOrder"
+  ];
+
+  order.Order sellOrder = 7 [
+    (buf.validate.field).required = true,
+    json_name = "sellOrder"
+  ];
+
+    // IsMaker indicates which side was the maker (true = buy was maker)
+	  // Maker: the order that was resting in the book
+  // Taker: the order that crossed the spread and caused the match
+	  // This is used for fee differentiation (maker-taker fee model)
+    bool is_maker_buy = 8 [
+    (buf.validate.field).required = true,
+    json_name = "isMakerBuy"
+  ];
+}
