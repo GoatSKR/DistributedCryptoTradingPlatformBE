@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_package = "com.sitesh.tradeengine.grpc";
+option java_outer_classname = "EngineProto";
+
+import "buf/validate/validate.proto";
+import "order/order.proto";
+
+// AddOrderRequest to add a new order
+message AddOrderRequest {
+  string order_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    json_name = "orderId"
+  ];
+
+  string user_id = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    json_name = "userId"
+  ];
+
+  string symbol   = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    json_name = "symbol"
+  ];
+
+  order.Side side = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true,
+    json_name = "side"
+  ];
+  order.Type type = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true,
+    json_name = "type"
+  ];
+  double quantity = 6 [
+    (buf.validate.field).double.gt = 0.0,
+    json_name = "quantity"
+  ];
+
+  optional double price = 7 [
+    json_name = "price"
+  ];
+
+  int64 timestamp = 8 [
+    (buf.validate.field).int64.gte = 0,
+    json_name = "timestamp"
+  ];
+
+   optional double stop_price = 9 [
+     (buf.validate.field).double.gte = 0.0,
+     json_name = "stopPrice"
+   ];
+
+  option (buf.validate.message).cel = {
+    id        : "order.limit_price.validation",
+    message   : "Limit orders must have price set",
+    expression: "this.type != order.Type.LIMIT || (this.price > 0)"
+  };
+
+}
+
+message AddOrderResponse {
+  order.Order order = 1 [
+    (buf.validate.field).required = true,
+    json_name = "order"
+  ];
+}

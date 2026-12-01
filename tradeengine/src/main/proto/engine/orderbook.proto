@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_package = "com.sitesh.tradeengine.grpc";
+option java_outer_classname = "OrderbookProto";
+
+import "buf/validate/validate.proto";
+import "order/order.proto";
+
+/// Price Level in the orderbook
+message Level {
+    // price of the level
+    double price = 1 [
+        (buf.validate.field).required = true
+    ];
+
+    // total order quantity in the price
+    double volume = 2 [
+        (buf.validate.field).required = true
+    ];
+
+    // side indicates whether this is a BID (buy) or ASK (sell) level
+    order.Side side = 3 [
+        (buf.validate.field).required = true,
+        (buf.validate.field).enum.defined_only = true
+    ];
+};
+
+/// Redis event to push the orderbook
+message OrderBookSnap {
+    // last traded price of the pair
+    double ltp = 1 [
+        (buf.validate.field).required = true
+    ];
+    // price levels of the orderbook. typically of depth 20
+    repeated Level levels = 2;
+}

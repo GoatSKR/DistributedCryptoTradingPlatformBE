@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_package = "com.sitesh.tradeengine.grpc";
+option java_outer_classname = "EngineServiceProto";
+
+import "engine/engine.proto";
+import "engine/orderbook.proto";
+import "trade/trade.proto";
+
+// RPC server representation of the Exchange service
+service EngineService {
+  // to add a new order to the book
+  rpc AddOrder (AddOrderRequest) returns (AddOrderResponse);
+
+  // to get the orderbook snapshot for a symbol
+  rpc GetOrderBook (GetOrderBookRequest) returns (GetOrderBookResponse);
+
+  // to get the trade history for a symbol
+  rpc GetRecentTrades (GetRecentTradesRequest) returns (GetRecentTradesResponse);
+
+}
+
+message GetOrderBookRequest {
+  string symbol = 1;
+  // Maximum number of price levels returned per side; zero uses the default depth.
+  int32 depth = 2;
+}
+
+message GetOrderBookResponse {
+  string symbol = 1;
+  OrderBookSnap snapshot = 2;
+}
+
+message GetRecentTradesRequest {
+  string symbol = 1;
+  // Maximum number of newest trades returned; zero uses the default limit.
+  int32 limit = 2;
+}
+
+message GetRecentTradesResponse {
+  string symbol = 1;
+  repeated Trade trades = 2;
+}

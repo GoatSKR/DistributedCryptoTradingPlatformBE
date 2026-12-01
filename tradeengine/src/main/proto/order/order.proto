@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package order;
+
+option java_multiple_files = true;
+option java_package = "com.sitesh.tradeengine.grpc";
+option java_outer_classname = "OrderProto";
+
+import "buf/validate/validate.proto";
+
+// Side represents the side of the order: buy or sell
+enum Side {
+  SIDE_UNSPECIFIED = 0;
+  BUY              = 1;
+  SELL             = 2;
+}
+
+// Type represents the type of order being placed
+enum Type {
+  ORDER_TYPE_UNSPECIFIED = 0;
+  LIMIT                  = 1;
+  MARKET                 = 2;
+}
+
+// TimeInForce represents the time in force for an order
+enum TimeInForce {
+  GTC                       = 0;  // Good-Till-Canceled: Order remains active until filled or manually cancelled
+}
+
+// Status represents the current status of an order. It changes throughout the order lifecycle. If status is unspecified, it means the order is newly created and not yet processed
+enum Status {
+  OPEN                       = 0;
+  PARTIALLY_FILLED           = 1;
+  FILLED                     = 2;
+  CANCELLED                   = 3;
+  REJECTED                   = 4;
+  PARTIALLY_FILLED_CANCELLED = 5; // for partially filled orders whose remainder is cancelled instead of resting on the book
+}
+
+// Order represents an order in the order book
+message Order {
+  string order_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    json_name = "orderId"
+  ];
+
+  string user_id = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    json_name = "userId"
+  ];
+
+  string symbol = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    json_name = "symbol"
+  ];
+
+  Side side = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true,
+    json_name = "side"
+  ];
+
+  Type type = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true,
+    json_name = "type"
+  ];
+
+  optional double price = 6;
+
+  double quantity = 7 [
+    (buf.validate.field).double.gt = 0.0,
+    json_name = "quantity"
+  ];
+
+  int64 timestamp = 8 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gte = 0,
+    json_name = "timestamp"
+  ];
+
+  Status status = 9 [
+    (buf.validate.field).enum.defined_only = true,
+    json_name = "status"
+  ];
+
+  optional double stop_price = 10 [
+    json_name = "stopPrice"
+  ];
+
+  option (buf.validate.message).cel = {
+    id        : "order.price.validation"
+    message   : "LIMIT orders must have price set"
+    expression: "this.type != order.Type.LIMIT || (has(this.price) && this.price > 0)"
+  };
+
+
+}
