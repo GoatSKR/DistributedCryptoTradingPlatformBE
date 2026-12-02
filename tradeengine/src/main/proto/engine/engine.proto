@@ -15,11 +15,8 @@ message AddOrderRequest {
     json_name = "orderId"
   ];
 
-  string user_id = 2 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1,
-    json_name = "userId"
-  ];
+  // Deprecated: the engine derives ownership from the authenticated caller.
+  string user_id = 2 [json_name = "userId", deprecated = true];
 
   string symbol   = 3 [
     (buf.validate.field).required = true,

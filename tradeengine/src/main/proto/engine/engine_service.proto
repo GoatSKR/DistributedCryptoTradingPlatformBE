@@ -6,6 +6,7 @@ option java_outer_classname = "EngineServiceProto";
 
 import "engine/engine.proto";
 import "engine/orderbook.proto";
+import "order/order.proto";
 import "trade/trade.proto";
 
 // RPC server representation of the Exchange service
@@ -19,6 +20,11 @@ service EngineService {
   // to get the trade history for a symbol
   rpc GetRecentTrades (GetRecentTradesRequest) returns (GetRecentTradesResponse);
 
+  // to cancel an active order owned by the authenticated caller
+  rpc CancelOrder (CancelOrderRequest) returns (CancelOrderResponse);
+
+  // to get the current state of an active order owned by the authenticated caller
+  rpc GetOrder (GetOrderRequest) returns (GetOrderResponse);
 }
 
 message GetOrderBookRequest {
@@ -41,4 +47,24 @@ message GetRecentTradesRequest {
 message GetRecentTradesResponse {
   string symbol = 1;
   repeated Trade trades = 2;
+}
+
+message CancelOrderRequest {
+  // ID of an active order owned by the authenticated caller.
+  string order_id = 1;
+  string symbol = 2;
+}
+
+message CancelOrderResponse {
+  order.Order order = 1;
+}
+
+message GetOrderRequest {
+  // ID of an active order owned by the authenticated caller.
+  string order_id = 1;
+  string symbol = 2;
+}
+
+message GetOrderResponse {
+  order.Order order = 1;
 }

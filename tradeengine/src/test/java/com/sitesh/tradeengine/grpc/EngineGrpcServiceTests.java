@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sitesh.tradeengine.config.EngineProperties;
 import com.sitesh.tradeengine.matching.MatchingEngine;
+import io.grpc.Context;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.math.BigDecimal;
@@ -21,10 +22,11 @@ class EngineGrpcServiceTests {
 	void addOrderAcceptsLimitOrderWithPrice() {
 		RecordingObserver<AddOrderResponse> observer = new RecordingObserver<>();
 
-		service.addOrder(validRequest("order-1", Side.BUY, Type.LIMIT, 1.0, 100.0).build(), observer);
+		addOrderAs("alice", validRequest("order-1", Side.BUY, Type.LIMIT, 1.0, 100.0).build(), observer);
 
 		assertTrue(observer.completed);
 		assertEquals("order-1", observer.value.getOrder().getOrderId());
+		assertEquals("alice", observer.value.getOrder().getUserId());
 		assertEquals(Status.OPEN, observer.value.getOrder().getStatus());
 		assertTrue(observer.value.getOrder().hasPrice());
 	}
@@ -32,11 +34,11 @@ class EngineGrpcServiceTests {
 	@Test
 	void marketOrderMatchesRestingLimitAndUpdatesBookAndTradeHistory() {
 		RecordingObserver<AddOrderResponse> restingOrder = new RecordingObserver<>();
-		service.addOrder(validRequest("sell-1", Side.SELL, Type.LIMIT, 1.0, 100.0).build(), restingOrder);
+		addOrderAs("alice", validRequest("sell-1", Side.SELL, Type.LIMIT, 1.0, 100.0).build(), restingOrder);
 		assertEquals(Status.OPEN, restingOrder.value.getOrder().getStatus());
 
 		RecordingObserver<AddOrderResponse> marketOrder = new RecordingObserver<>();
-		service.addOrder(validRequest("buy-1", Side.BUY, Type.MARKET, 0.4, null).build(), marketOrder);
+		addOrderAs("bob", validRequest("buy-1", Side.BUY, Type.MARKET, 0.4, null).build(), marketOrder);
 
 		assertTrue(marketOrder.completed);
 		assertEquals(Status.FILLED, marketOrder.value.getOrder().getStatus());
@@ -63,11 +65,11 @@ class EngineGrpcServiceTests {
 
 	@Test
 	void crossingLimitOrderExecutesAtRestingMakerPrice() {
-		service.addOrder(validRequest("sell-maker", Side.SELL, Type.LIMIT, 1.0, 101.0).build(),
+		addOrderAs("alice", validRequest("sell-maker", Side.SELL, Type.LIMIT, 1.0, 101.0).build(),
 				new RecordingObserver<>());
 		RecordingObserver<AddOrderResponse> buyOrder = new RecordingObserver<>();
 
-		service.addOrder(validRequest("buy-taker", Side.BUY, Type.LIMIT, 0.5, 102.0).build(), buyOrder);
+		addOrderAs("bob", validRequest("buy-taker", Side.BUY, Type.LIMIT, 0.5, 102.0).build(), buyOrder);
 
 		assertEquals(Status.FILLED, buyOrder.value.getOrder().getStatus());
 		RecordingObserver<GetRecentTradesResponse> history = new RecordingObserver<>();
@@ -79,7 +81,7 @@ class EngineGrpcServiceTests {
 	@Test
 	void marketOrderWithoutLiquidityIsRejectedAndDoesNotRest() {
 		RecordingObserver<AddOrderResponse> order = new RecordingObserver<>();
-		service.addOrder(validRequest("market-1", Side.BUY, Type.MARKET, 1.0, null).build(), order);
+		addOrderAs("alice", validRequest("market-1", Side.BUY, Type.MARKET, 1.0, null).build(), order);
 
 		assertTrue(order.completed);
 		assertEquals(Status.REJECTED, order.value.getOrder().getStatus());
@@ -93,10 +95,105 @@ class EngineGrpcServiceTests {
 	void addOrderRejectsLimitOrderWithoutPrice() {
 		RecordingObserver<AddOrderResponse> observer = new RecordingObserver<>();
 
-		service.addOrder(validRequest("order-1", Side.BUY, Type.LIMIT, 1.0, null).build(), observer);
+		addOrderAs("alice", validRequest("order-1", Side.BUY, Type.LIMIT, 1.0, null).build(), observer);
 
 		assertEquals(io.grpc.Status.Code.INVALID_ARGUMENT, ((StatusRuntimeException) observer.error).getStatus().getCode());
 		assertFalse(observer.completed);
+	}
+
+	@Test
+	void cancelOrderReturnsPartialCancellationAndUpdatesBookVolume() {
+		RecordingObserver<AddOrderResponse> restingOrder = new RecordingObserver<>();
+		addOrderAs("alice", validRequest("owned-sell", Side.SELL, Type.LIMIT, 1.0, 100.0).build(), restingOrder);
+		addOrderAs("bob", validRequest("partial-buy", Side.BUY, Type.MARKET, 0.4, null).build(),
+				new RecordingObserver<>());
+
+		RecordingObserver<GetOrderResponse> lookup = new RecordingObserver<>();
+		runAs("alice", () -> service.getOrder(
+				GetOrderRequest.newBuilder().setOrderId("owned-sell").setSymbol("BNBUSDT").build(), lookup));
+		assertTrue(lookup.completed);
+		assertEquals(Status.PARTIALLY_FILLED, lookup.value.getOrder().getStatus());
+		assertEquals(0.6, lookup.value.getOrder().getRemainingQuantity(), 0.000001);
+
+		RecordingObserver<CancelOrderResponse> cancelled = new RecordingObserver<>();
+		runAs("alice", () -> service.cancelOrder(
+				CancelOrderRequest.newBuilder().setOrderId("owned-sell").setSymbol("BNBUSDT").build(), cancelled));
+		assertTrue(cancelled.completed);
+		assertEquals(Status.PARTIALLY_FILLED_CANCELLED, cancelled.value.getOrder().getStatus());
+		assertEquals(0.6, cancelled.value.getOrder().getRemainingQuantity(), 0.000001);
+
+		RecordingObserver<GetOrderBookResponse> book = new RecordingObserver<>();
+		service.getOrderBook(GetOrderBookRequest.newBuilder().setSymbol("BNBUSDT").build(), book);
+		assertEquals(0, book.value.getSnapshot().getLevelsCount());
+	}
+
+	@Test
+	void cancellationAndLookupDoNotExposeAnotherUsersOrder() {
+		addOrderAs("alice", validRequest("private-order", Side.SELL, Type.LIMIT, 1.0, 100.0).build(),
+				new RecordingObserver<>());
+
+		RecordingObserver<CancelOrderResponse> cancellation = new RecordingObserver<>();
+		runAs("mallory", () -> service.cancelOrder(
+				CancelOrderRequest.newBuilder().setOrderId("private-order").setSymbol("BNBUSDT").build(), cancellation));
+		assertEquals(io.grpc.Status.Code.NOT_FOUND,
+				((StatusRuntimeException) cancellation.error).getStatus().getCode());
+
+		RecordingObserver<GetOrderResponse> lookup = new RecordingObserver<>();
+		runAs("mallory", () -> service.getOrder(
+				GetOrderRequest.newBuilder().setOrderId("private-order").setSymbol("BNBUSDT").build(), lookup));
+		assertEquals(io.grpc.Status.Code.NOT_FOUND,
+				((StatusRuntimeException) lookup.error).getStatus().getCode());
+
+		RecordingObserver<GetOrderBookResponse> book = new RecordingObserver<>();
+		service.getOrderBook(GetOrderBookRequest.newBuilder().setSymbol("BNBUSDT").build(), book);
+		assertEquals(1, book.value.getSnapshot().getLevelsCount());
+	}
+
+	@Test
+	void orderRemovalPreservesFifoAndAggregatedLevelVolume() {
+		addOrderAs("alice", validRequest("fifo-1", Side.SELL, Type.LIMIT, 1.0, 100.0).build(),
+				new RecordingObserver<>());
+		addOrderAs("alice", validRequest("fifo-2", Side.SELL, Type.LIMIT, 1.0, 100.0).build(),
+				new RecordingObserver<>());
+		addOrderAs("alice", validRequest("fifo-3", Side.SELL, Type.LIMIT, 1.0, 100.0).build(),
+				new RecordingObserver<>());
+		RecordingObserver<CancelOrderResponse> cancellation = new RecordingObserver<>();
+		runAs("alice", () -> service.cancelOrder(
+				CancelOrderRequest.newBuilder().setOrderId("fifo-2").setSymbol("BNBUSDT").build(), cancellation));
+
+		RecordingObserver<GetOrderBookResponse> beforeFill = new RecordingObserver<>();
+		service.getOrderBook(GetOrderBookRequest.newBuilder().setSymbol("BNBUSDT").build(), beforeFill);
+		assertEquals(2.0, beforeFill.value.getSnapshot().getLevels(0).getVolume(), 0.000001);
+
+		addOrderAs("bob", validRequest("fifo-taker", Side.BUY, Type.MARKET, 1.5, null).build(),
+				new RecordingObserver<>());
+		RecordingObserver<GetRecentTradesResponse> history = new RecordingObserver<>();
+		service.getRecentTrades(GetRecentTradesRequest.newBuilder().setSymbol("BNBUSDT").build(), history);
+		assertEquals("fifo-3", history.value.getTrades(0).getSellOrder().getOrderId());
+		assertEquals("fifo-1", history.value.getTrades(1).getSellOrder().getOrderId());
+
+		RecordingObserver<GetOrderBookResponse> afterFill = new RecordingObserver<>();
+		service.getOrderBook(GetOrderBookRequest.newBuilder().setSymbol("BNBUSDT").build(), afterFill);
+		assertEquals(0.5, afterFill.value.getSnapshot().getLevels(0).getVolume(), 0.000001);
+	}
+
+	@Test
+	void orderSubmissionRequiresAuthenticatedIdentity() {
+		RecordingObserver<AddOrderResponse> order = new RecordingObserver<>();
+		service.addOrder(validRequest("unauthenticated", Side.BUY, Type.LIMIT, 1.0, 100.0).build(), order);
+
+		assertEquals(io.grpc.Status.Code.UNAUTHENTICATED,
+				((StatusRuntimeException) order.error).getStatus().getCode());
+
+		addOrderAs("alice", validRequest("cancel-auth", Side.SELL, Type.LIMIT, 1.0, 100.0).build(),
+				new RecordingObserver<>());
+		RecordingObserver<CancelOrderResponse> cancellation = new RecordingObserver<>();
+		service.cancelOrder(CancelOrderRequest.newBuilder()
+				.setOrderId("cancel-auth")
+				.setSymbol("BNBUSDT")
+				.build(), cancellation);
+		assertEquals(io.grpc.Status.Code.UNAUTHENTICATED,
+				((StatusRuntimeException) cancellation.error).getStatus().getCode());
 	}
 
 	@Test
@@ -113,7 +210,7 @@ class EngineGrpcServiceTests {
 	private AddOrderRequest.Builder validRequest(String orderId, Side side, Type type, double quantity, Double price) {
 		AddOrderRequest.Builder request = AddOrderRequest.newBuilder()
 				.setOrderId(orderId)
-				.setUserId("user-1")
+				.setUserId("untrusted-request-user")
 				.setSymbol("BNBUSDT")
 				.setSide(side)
 				.setType(type)
@@ -122,6 +219,20 @@ class EngineGrpcServiceTests {
 			request.setPrice(price);
 		}
 		return request;
+	}
+
+	private void addOrderAs(String userId, AddOrderRequest request, RecordingObserver<AddOrderResponse> observer) {
+		runAs(userId, () -> service.addOrder(request, observer));
+	}
+
+	private void runAs(String userId, Runnable operation) {
+		Context authenticatedContext = Context.current().withValue(AuthenticatedCaller.USER_ID, userId);
+		Context previous = authenticatedContext.attach();
+		try {
+			operation.run();
+		} finally {
+			authenticatedContext.detach(previous);
+		}
 	}
 
 	private static class RecordingObserver<T> implements StreamObserver<T> {
