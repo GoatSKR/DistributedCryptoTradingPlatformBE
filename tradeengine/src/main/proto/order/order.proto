@@ -91,6 +91,10 @@ message Order {
     json_name = "stopPrice"
   ];
 
+  double remaining_quantity = 11 [
+    json_name = "remainingQuantity"
+  ];
+
   option (buf.validate.message).cel = {
     id        : "order.price.validation"
     message   : "LIMIT orders must have price set"
