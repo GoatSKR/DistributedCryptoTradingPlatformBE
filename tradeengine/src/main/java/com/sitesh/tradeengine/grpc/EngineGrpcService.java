@@ -1,7 +1,8 @@
 package com.sitesh.tradeengine.grpc;
 
-import com.sitesh.tradeengine.matching.MatchingEngine;
-import com.sitesh.tradeengine.matching.OrderNotFoundException;
+import com.sitesh.tradeengine.engine.MatchingEngine;
+import com.sitesh.tradeengine.orderbook.OrderNotFoundException;
+import com.sitesh.tradeengine.persistence.OrderPersistenceException;
 import io.grpc.stub.StreamObserver;
 import java.util.List;
 import java.util.function.Supplier;
@@ -108,6 +109,9 @@ public class EngineGrpcService extends EngineServiceGrpc.EngineServiceImplBase {
 		} catch (OrderNotFoundException exception) {
 			responseObserver.onError(io.grpc.Status.NOT_FOUND
 					.withDescription(exception.getMessage()).asRuntimeException());
+		} catch (OrderPersistenceException exception) {
+			responseObserver.onError(io.grpc.Status.UNAVAILABLE
+					.withDescription("order persistence is temporarily unavailable").asRuntimeException());
 		} catch (IllegalArgumentException exception) {
 			responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
 					.withDescription(exception.getMessage()).asRuntimeException());

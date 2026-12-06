@@ -5,17 +5,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sitesh.tradeengine.config.EngineProperties;
-import com.sitesh.tradeengine.matching.MatchingEngine;
+import com.sitesh.tradeengine.engine.MatchingEngine;
 import io.grpc.Context;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class EngineGrpcServiceTests {
 
+	private final List<Order> persistedOrders = new ArrayList<>();
 	private final MatchingEngine matchingEngine = new MatchingEngine(
-			new EngineProperties(true, 9000, "BNBUSDT", new BigDecimal("10000.00"), 100));
+			new EngineProperties(true, 9000, "BNBUSDT", new BigDecimal("10000.00"), 100), persistedOrders::add);
 	private final EngineGrpcService service = new EngineGrpcService(matchingEngine);
 
 	@Test
@@ -44,6 +47,9 @@ class EngineGrpcServiceTests {
 		assertEquals(Status.FILLED, marketOrder.value.getOrder().getStatus());
 		assertFalse(marketOrder.value.getOrder().hasPrice());
 		assertTrue(marketOrder.value.getOrder().getTimestamp() > 0);
+		assertEquals(Status.PARTIALLY_FILLED, persistedOrder("sell-1").getStatus());
+		assertEquals(0.6, persistedOrder("sell-1").getRemainingQuantity(), 0.000001);
+		assertEquals(Status.FILLED, persistedOrder("buy-1").getStatus());
 
 		RecordingObserver<GetOrderBookResponse> book = new RecordingObserver<>();
 		service.getOrderBook(GetOrderBookRequest.newBuilder().setSymbol("BNBUSDT").build(), book);
@@ -85,6 +91,7 @@ class EngineGrpcServiceTests {
 
 		assertTrue(order.completed);
 		assertEquals(Status.REJECTED, order.value.getOrder().getStatus());
+		assertEquals(Status.REJECTED, persistedOrder("market-1").getStatus());
 
 		RecordingObserver<GetOrderBookResponse> book = new RecordingObserver<>();
 		service.getOrderBook(GetOrderBookRequest.newBuilder().setSymbol("BNBUSDT").build(), book);
@@ -121,6 +128,7 @@ class EngineGrpcServiceTests {
 		assertTrue(cancelled.completed);
 		assertEquals(Status.PARTIALLY_FILLED_CANCELLED, cancelled.value.getOrder().getStatus());
 		assertEquals(0.6, cancelled.value.getOrder().getRemainingQuantity(), 0.000001);
+		assertEquals(Status.PARTIALLY_FILLED_CANCELLED, persistedOrder("owned-sell").getStatus());
 
 		RecordingObserver<GetOrderBookResponse> book = new RecordingObserver<>();
 		service.getOrderBook(GetOrderBookRequest.newBuilder().setSymbol("BNBUSDT").build(), book);
@@ -219,6 +227,13 @@ class EngineGrpcServiceTests {
 			request.setPrice(price);
 		}
 		return request;
+	}
+
+	private Order persistedOrder(String orderId) {
+		return persistedOrders.stream()
+				.filter(order -> order.getOrderId().equals(orderId))
+				.reduce((previous, current) -> current)
+				.orElseThrow();
 	}
 
 	private void addOrderAs(String userId, AddOrderRequest request, RecordingObserver<AddOrderResponse> observer) {

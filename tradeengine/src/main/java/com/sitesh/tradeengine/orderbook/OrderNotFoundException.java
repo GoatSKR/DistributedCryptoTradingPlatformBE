@@ -1,4 +1,4 @@
-package com.sitesh.tradeengine.matching;
+package com.sitesh.tradeengine.orderbook;
 
 public class OrderNotFoundException extends RuntimeException {
 
